@@ -38,6 +38,8 @@ dependencies:
       path: super_editor
       ref: stable
   pasteboard: ^0.6.2
+  markdown: ^7.3.1
+  val_latex_flutter: ^0.1.4
 
 dependency_overrides:
   super_editor:

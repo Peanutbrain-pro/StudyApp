@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:forui/forui.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
+import 'package:studyapp/ui/shared/widgets/super_editor/math_block.dart';
 import 'package:super_editor/super_editor.dart';
 
+import 'document_history.dart';
 import 'editor_shortcuts.dart';
 import 'editor_theme.dart';
 import 'editor_toolbar.dart';
@@ -41,6 +43,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   late MutableDocumentComposer _composer;
   late Editor _editor;
   late CommonEditorOperations _commonOps;
+  DocumentHistoryManager? _historyManager;
   bool _isLoading = true;
   Timer? _debounceSaveTimer;
   String _lastSavedMarkdown = '';
@@ -94,24 +97,17 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     MutableDocument doc;
     if (markdownContent.trim().isEmpty) {
       doc = MutableDocument(
-        nodes: [
-          ParagraphNode(
-            id: Editor.createNodeId(),
-            text: AttributedText(),
-          ),
-        ],
+        nodes: [ParagraphNode(id: Editor.createNodeId(), text: AttributedText())],
       );
     } else {
       try {
-        doc = deserializeMarkdownToDocument(markdownContent);
+        doc = deserializeMarkdownToDocument(
+          markdownContent,
+          customElementToNodeConverters: [MathBlockElementToNodeConverter()],
+        );
         if (doc.isEmpty) {
           doc = MutableDocument(
-            nodes: [
-              ParagraphNode(
-                id: Editor.createNodeId(),
-                text: AttributedText(),
-              ),
-            ],
+            nodes: [ParagraphNode(id: Editor.createNodeId(), text: AttributedText())],
           );
         } else {
           // Restore image alignment from URL hash fragments if present
@@ -142,36 +138,26 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       } catch (e) {
         debugPrint('Error deserializing markdown: $e. Falling back to plain text.');
         doc = MutableDocument(
-          nodes: [
-            ParagraphNode(
-              id: Editor.createNodeId(),
-              text: AttributedText(markdownContent),
-            ),
-          ],
+          nodes: [ParagraphNode(id: Editor.createNodeId(), text: AttributedText(markdownContent))],
         );
       }
     }
 
     // Ensure document never ends on a non-text block (such as an image)
     if (doc.isNotEmpty && doc.last is! TextNode) {
-      doc.insertNodeAt(
-        doc.nodeCount,
-        ParagraphNode(
-          id: Editor.createNodeId(),
-          text: AttributedText(),
-        ),
-      );
+      doc.insertNodeAt(doc.nodeCount, ParagraphNode(id: Editor.createNodeId(), text: AttributedText()));
     }
 
     _document = doc;
     _composer = MutableDocumentComposer();
-    _editor = createDefaultDocumentEditor(
-      document: _document!,
-      composer: _composer,
-      isHistoryEnabled: true,
-    );
+    _editor = createStudyAppDocumentEditor(document: _document!, composer: _composer);
     _editor.reactionPipeline.add(const CodeBlockConversionReaction());
+    _editor.reactionPipeline.add(const MathBlockConversionReaction());
     _editor.reactionPipeline.add(const EnsureTrailingParagraphReaction());
+    _historyManager = DocumentHistoryManager(
+      initialDocument: _document!,
+      initialSelection: _composer.selection,
+    );
     _commonOps = CommonEditorOperations(
       editor: _editor,
       document: _document!,
@@ -188,6 +174,13 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   }
 
   void _onDocumentChanged(DocumentChangeLog changeLog) {
+    if (_document != null) {
+      _historyManager?.recordChange(
+        document: _document!,
+        selection: _composer.selection,
+        changeLog: changeLog,
+      );
+    }
     _debounceSaveTimer?.cancel();
     _debounceSaveTimer = Timer(const Duration(milliseconds: 750), _triggerSave);
   }
@@ -196,7 +189,10 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     if (_document == null) return;
 
     try {
-      final markdown = serializeDocumentToMarkdown(_document!);
+      final markdown = serializeDocumentToMarkdown(
+        _document!,
+        customNodeSerializers: [const MathBlockSerializer()],
+      );
       if (markdown != _lastSavedMarkdown) {
         _lastSavedMarkdown = markdown;
         _saveMarkdownToFile(markdown);
@@ -225,7 +221,10 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     if (_document == null || widget.noteFilePath.isEmpty) return;
 
     try {
-      final markdown = serializeDocumentToMarkdown(_document!);
+      final markdown = serializeDocumentToMarkdown(
+        _document!,
+        customNodeSerializers: [const MathBlockSerializer()],
+      );
       if (markdown != _lastSavedMarkdown) {
         _lastSavedMarkdown = markdown;
         final file = File(widget.noteFilePath);
@@ -253,12 +252,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       metadata: Map<String, dynamic>.from(oldNode.metadata),
     );
 
-    _editor.execute([
-      ReplaceNodeRequest(
-        existingNodeId: oldNode.id,
-        newNode: newNode,
-      ),
-    ]);
+    _editor.execute([ReplaceNodeRequest(existingNodeId: oldNode.id, newNode: newNode)]);
   }
 
   void _handleAlignmentChanged(String nodeId, String alignment) {
@@ -280,12 +274,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       metadata: updatedMetadata,
     );
 
-    _editor.execute([
-      ReplaceNodeRequest(
-        existingNodeId: oldNode.id,
-        newNode: newNode,
-      ),
-    ]);
+    _editor.execute([ReplaceNodeRequest(existingNodeId: oldNode.id, newNode: newNode)]);
   }
 
   void _selectImageNode(String nodeId) {
@@ -308,22 +297,49 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   }
 
   void _deselectNode() {
-    _editor.execute([
-      const ClearSelectionRequest(),
-    ]);
+    _editor.execute([const ClearSelectionRequest()]);
   }
 
   void _handleDeleteImage(String nodeId) {
     if (_document == null) return;
     if (_document!.nodeCount <= 1) {
-      _editor.execute([
-        ReplaceNodeWithEmptyParagraphWithCaretRequest(nodeId: nodeId),
-      ]);
+      _editor.execute([ReplaceNodeWithEmptyParagraphWithCaretRequest(nodeId: nodeId)]);
     } else {
-      _editor.execute([
-        DeleteNodeRequest(nodeId: nodeId),
-      ]);
+      _editor.execute([DeleteNodeRequest(nodeId: nodeId)]);
     }
+  }
+
+  ExecutionInstruction _handleUndoRedoShortcut({
+    required SuperEditorContext editContext,
+    required KeyEvent keyEvent,
+  }) {
+    if (_document == null || _historyManager == null) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (keyEvent is! KeyDownEvent && keyEvent is! KeyRepeatEvent) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (!keyEvent.isPrimaryShortcutKeyPressed || HardwareKeyboard.instance.isAltPressed) {
+      return ExecutionInstruction.continueExecution;
+    }
+
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
+    if (keyEvent.logicalKey == LogicalKeyboardKey.keyZ) {
+      if (isShift) {
+        _historyManager!.redo(_editor, _document!, _composer);
+      } else {
+        _historyManager!.undo(_editor, _document!, _composer);
+      }
+      return ExecutionInstruction.haltExecution;
+    }
+
+    if (!isShift &&
+        (keyEvent.logicalKey == LogicalKeyboardKey.keyR || keyEvent.logicalKey == LogicalKeyboardKey.keyY)) {
+      _historyManager!.redo(_editor, _document!, _composer);
+      return ExecutionInstruction.haltExecution;
+    }
+
+    return ExecutionInstruction.continueExecution;
   }
 
   ExecutionInstruction _preventTypingOnImageNode({
@@ -355,8 +371,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     }
 
     // Escape or Tab
-    if (keyEvent.logicalKey == LogicalKeyboardKey.escape ||
-        keyEvent.logicalKey == LogicalKeyboardKey.tab) {
+    if (keyEvent.logicalKey == LogicalKeyboardKey.escape || keyEvent.logicalKey == LogicalKeyboardKey.tab) {
       return ExecutionInstruction.continueExecution;
     }
 
@@ -415,15 +430,9 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
           return;
         }
       }
-      final newParagraph = ParagraphNode(
-        id: Editor.createNodeId(),
-        text: AttributedText(),
-      );
+      final newParagraph = ParagraphNode(id: Editor.createNodeId(), text: AttributedText());
       _editor.execute([
-        InsertNodeBeforeNodeRequest(
-          existingNodeId: nodeId,
-          newNode: newParagraph,
-        ),
+        InsertNodeBeforeNodeRequest(existingNodeId: nodeId, newNode: newParagraph),
         ChangeSelectionRequest(
           DocumentSelection.collapsed(
             position: DocumentPosition(
@@ -443,15 +452,9 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
           return;
         }
       }
-      final newParagraph = ParagraphNode(
-        id: Editor.createNodeId(),
-        text: AttributedText(),
-      );
+      final newParagraph = ParagraphNode(id: Editor.createNodeId(), text: AttributedText());
       _editor.execute([
-        InsertNodeAfterNodeRequest(
-          existingNodeId: nodeId,
-          newNode: newParagraph,
-        ),
+        InsertNodeAfterNodeRequest(existingNodeId: nodeId, newNode: newParagraph),
         ChangeSelectionRequest(
           DocumentSelection.collapsed(
             position: DocumentPosition(
@@ -470,10 +473,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     _editor.execute([
       ChangeSelectionRequest(
         DocumentSelection.collapsed(
-          position: DocumentPosition(
-            nodeId: nodeId,
-            nodePosition: const TextNodePosition(offset: 0),
-          ),
+          position: DocumentPosition(nodeId: nodeId, nodePosition: const TextNodePosition(offset: 0)),
         ),
         SelectionChangeType.placeCaret,
         SelectionReason.userInteraction,
@@ -624,24 +624,12 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       return;
     }
 
-    final imageNode = ImageNode(
-      id: Editor.createNodeId(),
-      imageUrl: imagePath,
-    );
-    final trailingParagraph = ParagraphNode(
-      id: Editor.createNodeId(),
-      text: AttributedText(),
-    );
+    final imageNode = ImageNode(id: Editor.createNodeId(), imageUrl: imagePath);
+    final trailingParagraph = ParagraphNode(id: Editor.createNodeId(), text: AttributedText());
 
     _editor.execute([
-      InsertNodeAfterNodeRequest(
-        existingNodeId: targetNodeId,
-        newNode: imageNode,
-      ),
-      InsertNodeAfterNodeRequest(
-        existingNodeId: imageNode.id,
-        newNode: trailingParagraph,
-      ),
+      InsertNodeAfterNodeRequest(existingNodeId: targetNodeId, newNode: imageNode),
+      InsertNodeAfterNodeRequest(existingNodeId: imageNode.id, newNode: trailingParagraph),
       ChangeSelectionRequest(
         DocumentSelection.collapsed(
           position: DocumentPosition(
@@ -694,10 +682,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       }
     }
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: imageWidget,
-    );
+    return ClipRRect(borderRadius: BorderRadius.circular(8), child: imageWidget);
   }
 
   Widget _buildImageError(String path) {
@@ -725,6 +710,34 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     );
   }
 
+  void _handleMathSourceChanged(String nodeId, String newSource) {
+    if (_document == null) return;
+    final oldNode = _document!.getNodeById(nodeId);
+    if (oldNode is! MathBlockNode || oldNode.source == newSource) return;
+
+    final newNode = MathBlockNode(
+      id: oldNode.id,
+      source: newSource,
+      syntax: oldNode.syntax,
+      metadata: Map<String, dynamic>.from(oldNode.metadata),
+    );
+    _editor.execute([ReplaceNodeRequest(existingNodeId: oldNode.id, newNode: newNode)]);
+  }
+
+  void _handleMathSyntaxChanged(String nodeId, MathSyntax newSyntax) {
+    if (_document == null) return;
+    final oldNode = _document!.getNodeById(nodeId);
+    if (oldNode is! MathBlockNode || oldNode.syntax == newSyntax) return;
+
+    final newNode = MathBlockNode(
+      id: oldNode.id,
+      source: oldNode.source,
+      syntax: newSyntax,
+      metadata: Map<String, dynamic>.from(oldNode.metadata),
+    );
+    _editor.execute([ReplaceNodeRequest(existingNodeId: oldNode.id, newNode: newNode)]);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading || _document == null) {
@@ -747,6 +760,11 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
         onTapEmptySpace: _handleTapEmptySpaceAroundImage,
         onDelete: _handleDeleteImage,
       ),
+      MathBlockComponentBuilder(
+        onSourceChanged: _handleMathSourceChanged,
+        onSyntaxChanged: _handleMathSyntaxChanged,
+        onFocus: () => _editor.execute([const ClearSelectionRequest()]),
+      ),
       const HorizontalRuleComponentBuilder(),
     ];
 
@@ -767,10 +785,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
             child: SuperEditor(
               editor: _editor,
               documentLayoutKey: _documentLayoutKey,
-              stylesheet: createForuiEditorStylesheet(
-                context: context,
-                fontFamily: widget.fontFamily,
-              ),
+              stylesheet: createForuiEditorStylesheet(context: context, fontFamily: widget.fontFamily),
               selectionStyle: createForuiSelectionStyles(context),
               documentOverlayBuilders: createForuiDocumentOverlayBuilders(context),
               androidHandleColor: colors.primary,
@@ -778,6 +793,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
               componentBuilders: customComponentBuilders,
               keyboardActions: [
                 _preventTypingOnImageNode,
+                _handleUndoRedoShortcut,
                 _customPasteKeyboardAction,
                 ...customEditorKeyboardActions,
                 ...defaultKeyboardActions,

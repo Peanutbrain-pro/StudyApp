@@ -14,17 +14,16 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     return FHeader(
-      title: Row(
-        spacing: 10,
-        mainAxisSize: .min,
-        children: [
-          if (prefixes.isNotEmpty)
-            Padding(
-              padding: const .only(top: 14),
-              child: Row(children: prefixes),
-            ),
-          Expanded(child: title),
-        ],
+      title: Padding(
+        padding: const .only(top: 12),
+        child: Row(
+          spacing: 10,
+          mainAxisSize: .min,
+          children: [
+            if (prefixes.isNotEmpty) Row(children: prefixes),
+            Expanded(child: title),
+          ],
+        ),
       ),
       suffixes: [
         Row(

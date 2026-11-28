@@ -97,7 +97,7 @@ class _HomeViewState extends State<HomeView> {
               children: [
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.all(12.0),
+                    padding: const EdgeInsets.all(6),
                     child: AnimatedGrid(
                       key: _gridKey,
                       initialItemCount: state.notebooks.length,

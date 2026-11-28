@@ -40,6 +40,7 @@ testing/
 .pub/
 /build/
 .fdemon/
+.fvm/
 
 # Symbolication related
 app.*.symbols
@@ -51,3 +52,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# FVM Version Cache
+.fvm/

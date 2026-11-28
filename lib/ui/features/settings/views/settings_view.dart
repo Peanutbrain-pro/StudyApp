@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:forui/forui.dart';
@@ -206,7 +205,7 @@ class SettingsView extends StatelessWidget {
                         //Integrations
                         FTileGroup(
                           label: const Text("Integrations"),
-                          children: [FTile.raw(child: ApiField())],
+                          children: [FTile.raw(child: const ApiField())],
                         ),
 
                         const SizedBox(height: 28),

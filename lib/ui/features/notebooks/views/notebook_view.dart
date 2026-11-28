@@ -61,7 +61,7 @@ class _NotebookViewState extends State<NotebookView> with SingleTickerProviderSt
                   child: Text(
                     state.notebookName,
                     overflow: TextOverflow.ellipsis,
-                    style: typography.display.sm.copyWith(
+                    style: typography.display.lg.copyWith(
                       fontWeight: FontWeight.w600,
                       color: colors.foreground,
                     ),
@@ -121,10 +121,7 @@ class TabHeader extends StatelessWidget {
     return Container(
       height: 36,
       width: 270,
-      decoration: BoxDecoration(
-        color: colors.secondary,
-        borderRadius: BorderRadius.circular(10),
-      ),
+      decoration: BoxDecoration(color: colors.secondary, borderRadius: BorderRadius.circular(10)),
       child: TabBar(
         labelColor: colors.primaryForeground,
         unselectedLabelColor: colors.mutedForeground,
@@ -137,10 +134,7 @@ class TabHeader extends StatelessWidget {
         dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.tab,
         labelPadding: EdgeInsets.zero,
-        indicator: BoxDecoration(
-          color: colors.primary,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        indicator: BoxDecoration(color: colors.primary, borderRadius: BorderRadius.circular(10)),
         tabs: const [
           SizedBox(width: 90, child: Tab(text: "Index")),
           SizedBox(width: 90, child: Tab(text: 'Notes')),
