@@ -52,7 +52,7 @@ class _NotesViewState extends State<NotesView> with AutomaticKeepAliveClientMixi
           children: [
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                padding: const EdgeInsets.fromLTRB(12.0, 0.0, 12.0, 12.0),
                 child: FCard(
                   clipBehavior: Clip.antiAlias,
                   child: SuperEditorNoteScreen(

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:forui/forui.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
-import 'package:studyapp/ui/shared/widgets/super_editor/math_block.dart';
+import 'package:studyapp/ui/shared/widgets/super_editor/code_block.dart';
 import 'package:super_editor/super_editor.dart';
 
 import 'document_history.dart';
@@ -47,6 +47,9 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   bool _isLoading = true;
   Timer? _debounceSaveTimer;
   String _lastSavedMarkdown = '';
+  final Map<String, void Function({required bool fromBottom})> _codeBlockFocusHandlers = {};
+  String? _lastSelectedNodeId;
+  final FocusNode _editorFocusNode = FocusNode();
 
   @override
   void initState() {
@@ -72,7 +75,9 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       _document!.removeListener(_onDocumentChanged);
     }
     _editor.dispose();
+    _composer.selectionNotifier.removeListener(_handleComposerSelectionChanged);
     _composer.dispose();
+    _editorFocusNode.dispose();
     super.dispose();
   }
 
@@ -103,7 +108,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       try {
         doc = deserializeMarkdownToDocument(
           markdownContent,
-          customElementToNodeConverters: [MathBlockElementToNodeConverter()],
+          customElementToNodeConverters: [CodeBlockElementToNodeConverter()],
         );
         if (doc.isEmpty) {
           doc = MutableDocument(
@@ -150,9 +155,10 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
 
     _document = doc;
     _composer = MutableDocumentComposer();
+    _composer.selectionNotifier.addListener(_handleComposerSelectionChanged);
     _editor = createStudyAppDocumentEditor(document: _document!, composer: _composer);
     _editor.reactionPipeline.add(const CodeBlockConversionReaction());
-    _editor.reactionPipeline.add(const MathBlockConversionReaction());
+    // _editor.reactionPipeline.add(const MathBlockConversionReaction());
     _editor.reactionPipeline.add(const EnsureTrailingParagraphReaction());
     _historyManager = DocumentHistoryManager(
       initialDocument: _document!,
@@ -168,9 +174,52 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     // Listen for changes to auto-save with debounce
     _document!.addListener(_onDocumentChanged);
 
+    // Let any active route entrance transition finish before mounting the editor tree.
+    final routeAnimation = mounted ? ModalRoute.of(context)?.animation : null;
+    if (routeAnimation != null && routeAnimation.status == AnimationStatus.forward) {
+      final completer = Completer<void>();
+      void onStatus(AnimationStatus status) {
+        if (status != AnimationStatus.forward && !completer.isCompleted) {
+          routeAnimation.removeStatusListener(onStatus);
+          completer.complete();
+        }
+      }
+
+      routeAnimation.addStatusListener(onStatus);
+      await completer.future;
+    }
+
     if (mounted) {
       setState(() => _isLoading = false);
     }
+  }
+
+  void _handleComposerSelectionChanged() {
+    final selection = _composer.selection;
+    if (selection == null) {
+      _lastSelectedNodeId = null;
+      return;
+    }
+
+    final nodeId = selection.extent.nodeId;
+    final node = _document?.getNodeById(nodeId);
+
+    if (selection.isCollapsed &&
+        node is CodeBlockNode &&
+        _lastSelectedNodeId != null &&
+        _lastSelectedNodeId != nodeId) {
+      final prevIndex = _lastSelectedNodeId != null ? _document!.getNodeIndexById(_lastSelectedNodeId!) : -1;
+      final blockIndex = _document!.getNodeIndexById(nodeId);
+      final fromBottom = prevIndex != -1 && prevIndex > blockIndex;
+      _lastSelectedNodeId = nodeId;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _codeBlockFocusHandlers[nodeId]?.call(fromBottom: fromBottom);
+      });
+      return;
+    }
+
+    _lastSelectedNodeId = nodeId;
   }
 
   void _onDocumentChanged(DocumentChangeLog changeLog) {
@@ -191,7 +240,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     try {
       final markdown = serializeDocumentToMarkdown(
         _document!,
-        customNodeSerializers: [const MathBlockSerializer()],
+        customNodeSerializers: [const CodeBlockSerializer()],
       );
       if (markdown != _lastSavedMarkdown) {
         _lastSavedMarkdown = markdown;
@@ -223,7 +272,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     try {
       final markdown = serializeDocumentToMarkdown(
         _document!,
-        customNodeSerializers: [const MathBlockSerializer()],
+        customNodeSerializers: [const CodeBlockSerializer()],
       );
       if (markdown != _lastSavedMarkdown) {
         _lastSavedMarkdown = markdown;
@@ -342,82 +391,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     return ExecutionInstruction.continueExecution;
   }
 
-  ExecutionInstruction _preventTypingOnImageNode({
-    required SuperEditorContext editContext,
-    required KeyEvent keyEvent,
-  }) {
-    final selection = editContext.composer.selection;
-    if (selection == null) {
-      return ExecutionInstruction.continueExecution;
-    }
-
-    final extentNode = editContext.document.getNodeById(selection.extent.nodeId);
-    final baseNode = editContext.document.getNodeById(selection.base.nodeId);
-    final isImageSelected = extentNode is ImageNode || baseNode is ImageNode;
-
-    if (!isImageSelected) {
-      return ExecutionInstruction.continueExecution;
-    }
-
-    // Allow Delete and Backspace to delete the selected image
-    if (keyEvent.logicalKey == LogicalKeyboardKey.delete ||
-        keyEvent.logicalKey == LogicalKeyboardKey.backspace) {
-      return ExecutionInstruction.continueExecution;
-    }
-
-    // Allow keyboard shortcuts like Ctrl+Z, Ctrl+Shift+Z, Ctrl+C, etc.
-    if (keyEvent.isPrimaryShortcutKeyPressed) {
-      return ExecutionInstruction.continueExecution;
-    }
-
-    // Escape or Tab
-    if (keyEvent.logicalKey == LogicalKeyboardKey.escape || keyEvent.logicalKey == LogicalKeyboardKey.tab) {
-      return ExecutionInstruction.continueExecution;
-    }
-
-    final imageNode = (extentNode is ImageNode ? extentNode : baseNode!) as ImageNode;
-
-    // Arrow Down: Navigate to the node below, or create an empty paragraph below
-    if (keyEvent is KeyDownEvent && keyEvent.logicalKey == LogicalKeyboardKey.arrowDown) {
-      _handleTapEmptySpaceAroundImage(imageNode.id, false);
-      return ExecutionInstruction.haltExecution;
-    }
-
-    // Arrow Up: Navigate to the node above, or create an empty paragraph above
-    if (keyEvent is KeyDownEvent && keyEvent.logicalKey == LogicalKeyboardKey.arrowUp) {
-      _handleTapEmptySpaceAroundImage(imageNode.id, true);
-      return ExecutionInstruction.haltExecution;
-    }
-
-    // Arrow Right: Move to next node or create one
-    if (keyEvent is KeyDownEvent && keyEvent.logicalKey == LogicalKeyboardKey.arrowRight) {
-      _handleTapEmptySpaceAroundImage(imageNode.id, false);
-      return ExecutionInstruction.haltExecution;
-    }
-
-    // Arrow Left: Move to previous node or create one
-    if (keyEvent is KeyDownEvent && keyEvent.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      _handleTapEmptySpaceAroundImage(imageNode.id, true);
-      return ExecutionInstruction.haltExecution;
-    }
-
-    // Pressing Enter while an image is selected inserts a new empty paragraph right after the image
-    if (keyEvent is KeyDownEvent &&
-        (keyEvent.logicalKey == LogicalKeyboardKey.enter ||
-            keyEvent.logicalKey == LogicalKeyboardKey.numpadEnter)) {
-      _handleTapEmptySpaceAroundImage(imageNode.id, false);
-      return ExecutionInstruction.haltExecution;
-    }
-
-    // Block any printable character typing from modifying or overwriting the image
-    if (keyEvent.character != null && keyEvent.character!.isNotEmpty) {
-      return ExecutionInstruction.haltExecution;
-    }
-
-    return ExecutionInstruction.continueExecution;
-  }
-
-  void _handleTapEmptySpaceAroundImage(String nodeId, bool isBefore) {
+  void _moveCaretAroundBlock(String nodeId, bool isBefore) {
     if (_document == null) return;
     final nodeIndex = _document!.getNodeIndexById(nodeId);
     if (nodeIndex == -1) return;
@@ -425,6 +399,10 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     if (isBefore) {
       if (nodeIndex > 0) {
         final prevNode = _document!.getNodeAt(nodeIndex - 1);
+        if (prevNode is CodeBlockNode) {
+          _codeBlockFocusHandlers[prevNode.id]?.call(fromBottom: true);
+          return;
+        }
         if (prevNode is TextNode) {
           _placeCaretAtEndOfTextNode(prevNode.id);
           return;
@@ -444,9 +422,14 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
           SelectionReason.userInteraction,
         ),
       ]);
+      _editorFocusNode.requestFocus();
     } else {
       if (nodeIndex < _document!.nodeCount - 1) {
         final nextNode = _document!.getNodeAt(nodeIndex + 1);
+        if (nextNode is CodeBlockNode) {
+          _codeBlockFocusHandlers[nextNode.id]?.call(fromBottom: false);
+          return;
+        }
         if (nextNode is TextNode) {
           _placeCaretAtStartOfTextNode(nextNode.id);
           return;
@@ -466,6 +449,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
           SelectionReason.userInteraction,
         ),
       ]);
+      _editorFocusNode.requestFocus();
     }
   }
 
@@ -479,6 +463,8 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
         SelectionReason.userInteraction,
       ),
     ]);
+
+    _editorFocusNode.requestFocus();
   }
 
   void _placeCaretAtEndOfTextNode(String nodeId) {
@@ -496,6 +482,8 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
         SelectionReason.userInteraction,
       ),
     ]);
+
+    _editorFocusNode.requestFocus();
   }
 
   ExecutionInstruction _customPasteKeyboardAction({
@@ -713,9 +701,9 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   void _handleMathSourceChanged(String nodeId, String newSource) {
     if (_document == null) return;
     final oldNode = _document!.getNodeById(nodeId);
-    if (oldNode is! MathBlockNode || oldNode.source == newSource) return;
+    if (oldNode is! CodeBlockNode || oldNode.source == newSource) return;
 
-    final newNode = MathBlockNode(
+    final newNode = CodeBlockNode(
       id: oldNode.id,
       source: newSource,
       syntax: oldNode.syntax,
@@ -724,12 +712,12 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     _editor.execute([ReplaceNodeRequest(existingNodeId: oldNode.id, newNode: newNode)]);
   }
 
-  void _handleMathSyntaxChanged(String nodeId, MathSyntax newSyntax) {
+  void _handleMathSyntaxChanged(String nodeId, String newSyntax) {
     if (_document == null) return;
     final oldNode = _document!.getNodeById(nodeId);
-    if (oldNode is! MathBlockNode || oldNode.syntax == newSyntax) return;
+    if (oldNode is! CodeBlockNode || oldNode.syntax == newSyntax) return;
 
-    final newNode = MathBlockNode(
+    final newNode = CodeBlockNode(
       id: oldNode.id,
       source: oldNode.source,
       syntax: newSyntax,
@@ -740,68 +728,89 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading || _document == null) {
-      return const Center(child: CircularProgressIndicator.adaptive());
-    }
-
     final colors = context.theme.colors;
+    final isReady = !_isLoading && _document != null;
 
     // Component builders supporting resizable local & network images
-    final customComponentBuilders = <ComponentBuilder>[
-      const BlockquoteComponentBuilder(),
-      const ParagraphComponentBuilder(),
-      const ListItemComponentBuilder(),
-      ResizableImageComponentBuilder(
-        imageBuilder: _buildCustomImage,
-        onResize: _handleResizeImage,
-        onAlignmentChanged: _handleAlignmentChanged,
-        onSelect: _selectImageNode,
-        onDeselect: _deselectNode,
-        onTapEmptySpace: _handleTapEmptySpaceAroundImage,
-        onDelete: _handleDeleteImage,
-      ),
-      MathBlockComponentBuilder(
-        onSourceChanged: _handleMathSourceChanged,
-        onSyntaxChanged: _handleMathSyntaxChanged,
-        onFocus: () => _editor.execute([const ClearSelectionRequest()]),
-      ),
-      const HorizontalRuleComponentBuilder(),
-    ];
-
-    return Container(
-      color: colors.card,
-      child: Column(
-        children: [
-          // Formatting toolbar
-          ForuiEditorToolbar(
-            editor: _editor,
-            composer: _composer,
-            commonOps: _commonOps,
-            onInsertImage: _handleImageInsert,
-          ),
-
-          // SuperEditor
-          Expanded(
-            child: SuperEditor(
-              editor: _editor,
-              documentLayoutKey: _documentLayoutKey,
-              stylesheet: createForuiEditorStylesheet(context: context, fontFamily: widget.fontFamily),
-              selectionStyle: createForuiSelectionStyles(context),
-              documentOverlayBuilders: createForuiDocumentOverlayBuilders(context),
-              androidHandleColor: colors.primary,
-              iOSHandleColor: colors.primary,
-              componentBuilders: customComponentBuilders,
-              keyboardActions: [
-                _preventTypingOnImageNode,
-                _handleUndoRedoShortcut,
-                _customPasteKeyboardAction,
-                ...customEditorKeyboardActions,
-                ...defaultKeyboardActions,
-              ],
+    final customComponentBuilders = isReady
+        ? <ComponentBuilder>[
+            const BlockquoteComponentBuilder(),
+            const ParagraphComponentBuilder(),
+            const ListItemComponentBuilder(),
+            ResizableImageComponentBuilder(
+              imageBuilder: _buildCustomImage,
+              onResize: _handleResizeImage,
+              onAlignmentChanged: _handleAlignmentChanged,
+              onSelect: _selectImageNode,
+              onDeselect: _deselectNode,
+              onTapEmptySpace: _moveCaretAroundBlock,
+              onDelete: _handleDeleteImage,
             ),
-          ),
-        ],
-      ),
+            CodeBlockComponentBuilder(
+              onSourceChanged: _handleMathSourceChanged,
+              onSyntaxChanged: _handleMathSyntaxChanged,
+              onExitBlock: _moveCaretAroundBlock,
+              onRegisterFocus: (nodeId, handler) {
+                if (handler == null) {
+                  _codeBlockFocusHandlers.remove(nodeId);
+                } else {
+                  _codeBlockFocusHandlers[nodeId] = handler;
+                }
+              },
+              onFocus: () => _editor.execute([const ClearSelectionRequest()]),
+            ),
+            const HorizontalRuleComponentBuilder(),
+          ]
+        : const <ComponentBuilder>[];
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOut,
+      child: !isReady
+          ? const Center(key: ValueKey('loading'), child: CircularProgressIndicator.adaptive())
+          : Container(
+              key: const ValueKey('editor'),
+              color: colors.card,
+              child: Column(
+                children: [
+                  // Formatting toolbar
+                  ForuiEditorToolbar(
+                    editor: _editor,
+                    composer: _composer,
+                    commonOps: _commonOps,
+                    onInsertImage: _handleImageInsert,
+                  ),
+
+                  // SuperEditor
+                  Expanded(
+                    child: SuperEditor(
+                      focusNode: _editorFocusNode,
+                      editor: _editor,
+                      documentLayoutKey: _documentLayoutKey,
+                      stylesheet: createForuiEditorStylesheet(
+                        context: context,
+                        fontFamily: widget.fontFamily,
+                      ),
+                      selectionStyle: createForuiSelectionStyles(context),
+                      documentOverlayBuilders: createForuiDocumentOverlayBuilders(context),
+                      androidHandleColor: colors.primary,
+                      iOSHandleColor: colors.primary,
+                      componentBuilders: customComponentBuilders,
+                      selectionPolicies: const SuperEditorSelectionPolicies(
+                        restorePreviousSelectionOnGainFocus: false,
+                        placeCaretAtEndOfDocumentOnGainFocus: false,
+                      ),
+                      keyboardActions: [
+                        _handleUndoRedoShortcut,
+                        _customPasteKeyboardAction,
+                        ...customEditorKeyboardActions,
+                        ...defaultKeyboardActions,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }

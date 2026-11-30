@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:forui/forui.dart';
 import 'package:super_editor/super_editor.dart';
+import 'code_block.dart';
 
 /// Builds a [Stylesheet] customized with Forui colors and typography.
 Stylesheet createForuiEditorStylesheet({required BuildContext context, String? fontFamily}) {
@@ -10,7 +11,7 @@ Stylesheet createForuiEditorStylesheet({required BuildContext context, String? f
       : null;
 
   return Stylesheet(
-    documentPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+    documentPadding: const EdgeInsets.fromLTRB(40, 12, 40, 24),
     rules: [
       // Base / all nodes default
       StyleRule(BlockSelector.all, (doc, docNode) {
@@ -196,6 +197,7 @@ class ForuiCaretOverlayBuilder implements SuperEditorLayerBuilder {
   @override
   ContentLayerWidget build(BuildContext context, SuperEditorContext editContext) {
     return ForuiCaretDocumentOverlay(
+      document: editContext.document,
       composer: editContext.composer,
       documentLayoutResolver: () => editContext.documentLayout,
       caretStyle: caretStyle,
@@ -207,10 +209,12 @@ class ForuiCaretOverlayBuilder implements SuperEditorLayerBuilder {
   }
 }
 
-/// A [CaretDocumentOverlay] that does not paint a caret on [UpstreamDownstreamNodePosition]s (images).
+/// A [CaretDocumentOverlay] that suppresses the caret on [CodeBlockNode]s while keeping
+/// the edge caret visible on [ImageNode]s.
 class ForuiCaretDocumentOverlay extends CaretDocumentOverlay {
   const ForuiCaretDocumentOverlay({
     super.key,
+    required this.document,
     required super.composer,
     required super.documentLayoutResolver,
     super.caretStyle,
@@ -220,12 +224,17 @@ class ForuiCaretDocumentOverlay extends CaretDocumentOverlay {
     super.blinkTimingMode,
   });
 
+  final Document document;
+
   @override
   DocumentLayoutLayerState<CaretDocumentOverlay, Rect?> createState() => _ForuiCaretDocumentOverlayState();
 }
 
 // ignore: invalid_use_of_visible_for_testing_member
 class _ForuiCaretDocumentOverlayState extends CaretDocumentOverlayState {
+  @override
+  ForuiCaretDocumentOverlay get widget => super.widget as ForuiCaretDocumentOverlay;
+
   @override
   Rect? computeLayoutDataWithDocumentLayout(
     BuildContext contentLayersContext,
@@ -237,10 +246,15 @@ class _ForuiCaretDocumentOverlayState extends CaretDocumentOverlayState {
       return null;
     }
 
-    // Suppress caret on non-text block nodes (such as ImageNode)
+    // Suppress caret on CodeBlockNode (which has its own CodeField cursor),
+    // while allowing it on ImageNode so left/right placement is visible.
     if (documentSelection.extent.nodePosition is UpstreamDownstreamNodePosition ||
         documentSelection.base.nodePosition is UpstreamDownstreamNodePosition) {
-      return null;
+      final extentNode = widget.document.getNodeById(documentSelection.extent.nodeId);
+      final baseNode = widget.document.getNodeById(documentSelection.base.nodeId);
+      if (extentNode is CodeBlockNode || baseNode is CodeBlockNode) {
+        return null;
+      }
     }
 
     return super.computeLayoutDataWithDocumentLayout(contentLayersContext, documentContext, documentLayout);

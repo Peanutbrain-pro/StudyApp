@@ -71,7 +71,7 @@ class _IndexViewState extends State<IndexView> with AutomaticKeepAliveClientMixi
       builder: (context, state) {
         switch (state) {
           case IndexLoading():
-            return const CircularProgressIndicator();
+            return const Center(child: CircularProgressIndicator.adaptive());
           case IndexReady():
             return Scaffold(
               backgroundColor: Colors.transparent,

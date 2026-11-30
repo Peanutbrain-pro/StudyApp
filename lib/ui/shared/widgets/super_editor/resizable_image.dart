@@ -210,7 +210,7 @@ class _ResizableImageComponentState extends State<ResizableImageComponent> {
                 ),
                 popoverAnchor: Alignment.bottomCenter,
                 childAnchor: Alignment.topCenter,
-                spacing: const FPortalSpacing(6),
+                spacing: const FPortalSpacing(-4),
                 overflow: FPortalOverflow.flip,
                 hideRegion: FPopoverHideRegion.excludeChild,
                 onTapHide: () {

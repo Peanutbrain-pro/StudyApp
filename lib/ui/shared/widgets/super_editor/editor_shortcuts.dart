@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:studyapp/ui/shared/widgets/super_editor/math_block.dart';
+import 'package:studyapp/ui/shared/widgets/super_editor/code_block.dart';
 import 'package:super_editor/super_editor.dart';
 
 /// Keyboard action to toggle strikethrough: Ctrl+Shift+X or Ctrl+Shift+S (Cmd+Shift+X on macOS)
@@ -147,13 +147,29 @@ ExecutionInstruction toggleCodeBlockWhenShortcutPressed({
     final node = editContext.document.getNodeById(selection.extent.nodeId);
     if (node is! TextNode) return ExecutionInstruction.continueExecution;
 
-    if (node is ParagraphNode && node.getMetadataValue('blockType') == codeAttribution) {
-      editContext.commonOps.convertToParagraph();
-    } else {
-      editContext.editor.execute([
-        ChangeParagraphBlockTypeRequest(nodeId: node.id, blockType: codeAttribution),
-      ]);
-    }
+    // if (node is ParagraphNode && node.getMetadataValue('blockType') == codeAttribution) {
+    //   editContext.commonOps.convertToParagraph();
+    // } else {
+    //   editContext.editor.execute([
+    //     ChangeParagraphBlockTypeRequest(nodeId: node.id, blockType: codeAttribution),
+    //   ]);
+    // }
+    editContext.editor.execute([
+      ReplaceNodeRequest(
+        newNode: CodeBlockNode(id: node.id, syntax: 'plaintext', source: node.text.toPlainText()),
+        existingNodeId: node.id,
+      ),
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(
+            nodeId: node.id,
+            nodePosition: const UpstreamDownstreamNodePosition.downstream(),
+          ),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.contentChange,
+      ),
+    ]);
     return ExecutionInstruction.haltExecution;
   }
 
@@ -210,7 +226,7 @@ ExecutionInstruction toggleHeadingWhenShortcutPressed({
 
 /// Automatically converts a paragraph starting with ``` followed by space into a code block
 class CodeBlockConversionReaction extends ParagraphPrefixConversionReaction {
-  static final _codeBlockPattern = RegExp(r'^```\s$');
+  static final _codeBlockPattern = RegExp(r'^```([a-zA-Z0-9_+#.-]*)\s$');
 
   const CodeBlockConversionReaction();
 
@@ -225,46 +241,18 @@ class CodeBlockConversionReaction extends ParagraphPrefixConversionReaction {
     ParagraphNode paragraph,
     String match,
   ) {
+    final raw = match.substring(3, match.length - 1).trim();
+    final lang = resolveCodeLanguage(raw);
+
     requestDispatcher.execute([
       ReplaceNodeRequest(
         existingNodeId: paragraph.id,
-        newNode: ParagraphNode(
-          id: paragraph.id,
-          text: AttributedText(),
-          metadata: {'blockType': codeAttribution},
-        ),
-      ),
-      ChangeSelectionRequest(
-        DocumentSelection.collapsed(
-          position: DocumentPosition(nodeId: paragraph.id, nodePosition: const TextNodePosition(offset: 0)),
-        ),
-        SelectionChangeType.placeCaret,
-        SelectionReason.contentChange,
-      ),
-    ]);
-  }
-}
-
-class MathBlockConversionReaction extends ParagraphPrefixConversionReaction {
-  static final _mathBlockPattern = RegExp(r'^```(latex|typst)\s$');
-
-  const MathBlockConversionReaction();
-
-  @override
-  void onPrefixMatched(
-    EditContext editContext,
-    RequestDispatcher requestDispatcher,
-    List<EditEvent> changeList,
-    ParagraphNode paragraph,
-    String match,
-  ) {
-    requestDispatcher.execute([
-      ReplaceNodeRequest(
-        existingNodeId: paragraph.id,
-        newNode: MathBlockNode(
-          id: paragraph.id,
-          syntax: match.contains('typst') ? MathSyntax.typst : MathSyntax.latex,
-        ),
+        newNode: CodeBlockNode(id: paragraph.id, syntax: lang, metadata: {'blockType': codeAttribution}),
+        // newNode: ParagraphNode(
+        //   id: paragraph.id,
+        //   text: AttributedText(),
+        //   metadata: {'blockType': codeAttribution},
+        // ),
       ),
       ChangeSelectionRequest(
         DocumentSelection.collapsed(
@@ -278,10 +266,42 @@ class MathBlockConversionReaction extends ParagraphPrefixConversionReaction {
       ),
     ]);
   }
-
-  @override
-  RegExp get pattern => _mathBlockPattern;
 }
+
+// class MathBlockConversionReaction extends ParagraphPrefixConversionReaction {
+//   static final _mathBlockPattern = RegExp(r'^```(latex|typst)\s$');
+//
+//   const MathBlockConversionReaction();
+//
+//   @override
+//   void onPrefixMatched(
+//     EditContext editContext,
+//     RequestDispatcher requestDispatcher,
+//     List<EditEvent> changeList,
+//     ParagraphNode paragraph,
+//     String match,
+//   ) {
+//     requestDispatcher.execute([
+//       ReplaceNodeRequest(
+//         existingNodeId: paragraph.id,
+//         newNode: CodeBlockNode(id: paragraph.id, syntax: match.contains('typst') ? 'typst' : 'latex'),
+//       ),
+//       ChangeSelectionRequest(
+//         DocumentSelection.collapsed(
+//           position: DocumentPosition(
+//             nodeId: paragraph.id,
+//             nodePosition: const UpstreamDownstreamNodePosition.downstream(),
+//           ),
+//         ),
+//         SelectionChangeType.placeCaret,
+//         SelectionReason.contentChange,
+//       ),
+//     ]);
+//   }
+//
+//   @override
+//   RegExp get pattern => _mathBlockPattern;
+// }
 
 /// Ensures that a document never ends on a non-text block (such as an image).
 /// If the last node is not a [TextNode], appends an empty [ParagraphNode].

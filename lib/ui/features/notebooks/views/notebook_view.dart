@@ -34,12 +34,30 @@ class NotebookView extends StatefulWidget {
 
 class _NotebookViewState extends State<NotebookView> with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final Set<int> _visitedTabs = {1};
+  int _currentIndex = 1;
 
   @override
   void initState() {
-    _tabController = TabController(length: 3, vsync: this);
-    _tabController.index = 1;
     super.initState();
+    _tabController = TabController(length: 3, vsync: this, initialIndex: 1);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index != _currentIndex) {
+      setState(() {
+        _currentIndex = _tabController.index;
+        _visitedTabs.add(_currentIndex);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
   }
 
   @override
@@ -90,13 +108,18 @@ class _NotebookViewState extends State<NotebookView> with SingleTickerProviderSt
               //     ),
               //   ),
               Expanded(
-                child: TabBarView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  controller: _tabController,
+                child: IndexedStack(
+                  index: _currentIndex,
                   children: [
-                    IndexPage(notebookId: widget.notebookId),
-                    NotesPage(notebookId: widget.notebookId),
-                    const PyqsView(),
+                    _visitedTabs.contains(0)
+                        ? RepaintBoundary(child: IndexPage(notebookId: widget.notebookId))
+                        : const SizedBox.shrink(),
+                    _visitedTabs.contains(1)
+                        ? RepaintBoundary(child: NotesPage(notebookId: widget.notebookId))
+                        : const SizedBox.shrink(),
+                    _visitedTabs.contains(2)
+                        ? const RepaintBoundary(child: PyqsView())
+                        : const SizedBox.shrink(),
                   ],
                 ),
               ),
@@ -119,7 +142,7 @@ class TabHeader extends StatelessWidget {
     final typography = context.theme.typography;
 
     return Container(
-      height: 36,
+      height: 30,
       width: 270,
       decoration: BoxDecoration(color: colors.secondary, borderRadius: BorderRadius.circular(10)),
       child: TabBar(

@@ -14,16 +14,14 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     return FHeader(
-      title: Padding(
-        padding: const .only(top: 12),
-        child: Row(
-          spacing: 10,
-          mainAxisSize: .min,
-          children: [
-            if (prefixes.isNotEmpty) Row(children: prefixes),
-            Expanded(child: title),
-          ],
-        ),
+      style: const .delta(padding: .value(.symmetric(horizontal: 12, vertical: 8))),
+      title: Row(
+        spacing: 10,
+        mainAxisSize: .min,
+        children: [
+          if (prefixes.isNotEmpty) Row(children: prefixes),
+          Expanded(child: title),
+        ],
       ),
       suffixes: [
         Row(
@@ -43,11 +41,11 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
               tipBuilder: (context, _) => const Text("Settings"),
               child: FButton.icon(
                 variant: .ghost,
-                onPress: () => showFDialog(
+                onPress: () => showDialog(
                   barrierLabel: "settings-barrier-label",
                   barrierDismissible: true,
                   context: context,
-                  builder: (context, fdialogstyle, animation) => const SettingsPage(),
+                  builder: (context) => const SettingsPage(),
                 ),
                 child: const Icon(FLucideIcons.menu),
               ),
@@ -59,5 +57,5 @@ class MainAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  Size get preferredSize => const Size.fromHeight(44);
 }

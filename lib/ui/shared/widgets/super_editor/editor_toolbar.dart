@@ -169,7 +169,7 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
     final isCodeBlock = _isBlockType(codeAttribution);
 
     return Container(
-      height: 38,
+      height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: colors.card,
@@ -312,8 +312,8 @@ class _ToolbarButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           onTap: onPressed,
           child: Container(
-            width: 28,
-            height: 28,
+            width: 26,
+            height: 26,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: isActive ? colors.primary.withValues(alpha: 0.15) : Colors.transparent,
@@ -357,8 +357,8 @@ class _ToolbarTextButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           onTap: onPressed,
           child: Container(
-            width: 28,
-            height: 28,
+            width: 26,
+            height: 26,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: isActive ? colors.primary.withValues(alpha: 0.15) : Colors.transparent,

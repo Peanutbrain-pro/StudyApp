@@ -40,6 +40,8 @@ dependencies:
   pasteboard: ^0.6.2
   markdown: ^7.3.1
   val_latex_flutter: ^0.1.4
+  val_highlight_flutter: ^0.1.2
+  val_highlight: ^0.1.1
 
 dependency_overrides:
   super_editor:
