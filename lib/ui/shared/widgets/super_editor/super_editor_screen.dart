@@ -48,7 +48,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   Timer? _debounceSaveTimer;
   String _lastSavedMarkdown = '';
   final Map<String, void Function({required bool fromBottom})> _codeBlockFocusHandlers = {};
-  String? _lastSelectedNodeId;
+  // String? _lastSelectedNodeId;
   final FocusNode _editorFocusNode = FocusNode();
 
   @override
@@ -197,29 +197,31 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
   void _handleComposerSelectionChanged() {
     final selection = _composer.selection;
     if (selection == null) {
-      _lastSelectedNodeId = null;
+      // _lastSelectedNodeId = null;
       return;
     }
 
-    final nodeId = selection.extent.nodeId;
-    final node = _document?.getNodeById(nodeId);
+    _historyManager?.updateSelection(selection);
 
-    if (selection.isCollapsed &&
-        node is CodeBlockNode &&
-        _lastSelectedNodeId != null &&
-        _lastSelectedNodeId != nodeId) {
-      final prevIndex = _lastSelectedNodeId != null ? _document!.getNodeIndexById(_lastSelectedNodeId!) : -1;
-      final blockIndex = _document!.getNodeIndexById(nodeId);
-      final fromBottom = prevIndex != -1 && prevIndex > blockIndex;
-      _lastSelectedNodeId = nodeId;
+    // final nodeId = selection.extent.nodeId;
+    // final node = _document?.getNodeById(nodeId);
 
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _codeBlockFocusHandlers[nodeId]?.call(fromBottom: fromBottom);
-      });
-      return;
-    }
+    // if (selection.isCollapsed &&
+    //     node is CodeBlockNode &&
+    //     _lastSelectedNodeId != null &&
+    //     _lastSelectedNodeId != nodeId) {
+    //   final prevIndex = _lastSelectedNodeId != null ? _document!.getNodeIndexById(_lastSelectedNodeId!) : -1;
+    //   final blockIndex = _document!.getNodeIndexById(nodeId);
+    //   final fromBottom = prevIndex != -1 && prevIndex > blockIndex;
+    //   _lastSelectedNodeId = nodeId;
+    //
+    //   WidgetsBinding.instance.addPostFrameCallback((_) {
+    //     _codeBlockFocusHandlers[nodeId]?.call(fromBottom: fromBottom);
+    //   });
+    //   return;
+    // }
 
-    _lastSelectedNodeId = nodeId;
+    // _lastSelectedNodeId = nodeId;
   }
 
   void _onDocumentChanged(DocumentChangeLog changeLog) {
@@ -391,6 +393,44 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
     return ExecutionInstruction.continueExecution;
   }
 
+  ExecutionInstruction _handleCodeBlockArrowEntry({
+    required SuperEditorContext editContext,
+    required KeyEvent keyEvent,
+  }) {
+    if (_document == null || _historyManager == null) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (keyEvent is! KeyDownEvent && keyEvent is! KeyRepeatEvent) {
+      return ExecutionInstruction.continueExecution;
+    }
+    if (keyEvent.isPrimaryShortcutKeyPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return ExecutionInstruction.continueExecution;
+    }
+
+    final selection = editContext.composer.selection;
+    if (selection == null || !selection.isCollapsed) {
+      return .continueExecution;
+    }
+    final node = editContext.document.getNodeById(selection.extent.nodeId);
+    if (node is! CodeBlockNode) {
+      return .continueExecution;
+    }
+    final pos = selection.extent.nodePosition;
+    if (keyEvent.logicalKey == LogicalKeyboardKey.arrowRight &&
+        pos == const UpstreamDownstreamNodePosition.upstream()) {
+      _codeBlockFocusHandlers[node.id]?.call(fromBottom: false);
+      return .haltExecution;
+    }
+    if (keyEvent.logicalKey == LogicalKeyboardKey.arrowLeft &&
+        pos == const UpstreamDownstreamNodePosition.downstream()) {
+      _codeBlockFocusHandlers[node.id]?.call(fromBottom: true);
+      return .haltExecution;
+    }
+    return .continueExecution;
+  }
+
   void _moveCaretAroundBlock(String nodeId, bool isBefore) {
     if (_document == null) return;
     final nodeIndex = _document!.getNodeIndexById(nodeId);
@@ -400,7 +440,20 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       if (nodeIndex > 0) {
         final prevNode = _document!.getNodeAt(nodeIndex - 1);
         if (prevNode is CodeBlockNode) {
-          _codeBlockFocusHandlers[prevNode.id]?.call(fromBottom: true);
+          // _codeBlockFocusHandlers[prevNode.id]?.call(fromBottom: true);
+          _editor.execute([
+            ChangeSelectionRequest(
+              DocumentSelection.collapsed(
+                position: DocumentPosition(
+                  nodeId: prevNode.id,
+                  nodePosition: const UpstreamDownstreamNodePosition.upstream(),
+                ),
+              ),
+              .placeCaret,
+              SelectionReason.userInteraction,
+            ),
+          ]);
+          _editorFocusNode.requestFocus();
           return;
         }
         if (prevNode is TextNode) {
@@ -427,7 +480,20 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
       if (nodeIndex < _document!.nodeCount - 1) {
         final nextNode = _document!.getNodeAt(nodeIndex + 1);
         if (nextNode is CodeBlockNode) {
-          _codeBlockFocusHandlers[nextNode.id]?.call(fromBottom: false);
+          // _codeBlockFocusHandlers[nextNode.id]?.call(fromBottom: false);
+          _editor.execute([
+            ChangeSelectionRequest(
+              DocumentSelection.collapsed(
+                position: DocumentPosition(
+                  nodeId: nextNode.id,
+                  nodePosition: const UpstreamDownstreamNodePosition.upstream(),
+                ),
+              ),
+              .placeCaret,
+              SelectionReason.userInteraction,
+            ),
+          ]);
+          _editorFocusNode.requestFocus();
           return;
         }
         if (nextNode is TextNode) {
@@ -804,6 +870,7 @@ class _SuperEditorNoteScreenState extends State<SuperEditorNoteScreen> {
                         _handleUndoRedoShortcut,
                         _customPasteKeyboardAction,
                         ...customEditorKeyboardActions,
+                        _handleCodeBlockArrowEntry,
                         ...defaultKeyboardActions,
                       ],
                     ),

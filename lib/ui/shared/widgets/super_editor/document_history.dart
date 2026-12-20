@@ -82,6 +82,18 @@ class DocumentHistoryManager {
     _lastEditWasCoalesceable = isCoalesceable;
   }
 
+  /// Updates the latest snapshot's selection when the user moves the caret
+  /// or changes selection without editing the document.
+  void updateSelection(DocumentSelection? selection) {
+    if (_isRestoring || selection == null || _undoStack.isEmpty) return;
+
+    final latest = _undoStack.last;
+    _undoStack[_undoStack.length - 1] = DocumentSnapshot(
+      nodes: latest.nodes,
+      selection: selection,
+    );
+  }
+
   /// Restores the previous snapshot onto [editor].
   bool undo(Editor editor, MutableDocument document, MutableDocumentComposer composer) {
     if (!canUndo) return false;

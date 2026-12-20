@@ -7,7 +7,7 @@ A desktop-first study companion, notebook manager, and document workspace built 
 ## Features
 
 - **Desktop-First UX**: Native custom title bar, keyboard shortcuts, and clean window management for Linux and Windows.
-- **Rich Document Notes**: 100% native Flutter editor powered by `super_editor` with rich text formatting (headings, lists, blockquotes, code blocks), clipboard paste (screenshots, copied image files), resizable, alignable images (Left, Center, Right, custom width presets, corner drag handles), and math blocks currently featuring latex powered by val_latex_flutter. (Will add support for typst in the future)
+- **Rich Document Notes**: 100% native Flutter editor powered by `super_editor` with rich text formatting (headings, lists, blockquotes), syntax-highlighted code blocks (`val_highlight_flutter`), LaTeX math blocks (`val_latex_flutter`, with Typst planned), clipboard paste (screenshots, copied image files), and resizable, alignable images (Left, Center, Right, custom width presets, corner drag handles).
 - **Multi-Column Index Grid**: Interactive table with inline `super_text_field` rich text editing, auto-expanding heights, integrated formatting toolbars, and auto-save.
 - **Cross-Platform Typography**: Guaranteed consistency across platforms with bundled `Inter` and `JetBrains Mono` fonts, plus high-performance native system font discovery (`fc-list` on Linux, Registry on Windows).
 - **Local SQLite Persistence**: Fully offline, high-performance local database powered by [Drift](https://drift.simonbinder.eu/) with file-backed Markdown synchronization.

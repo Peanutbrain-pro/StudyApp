@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:forui/forui.dart';
+import 'package:studyapp/ui/shared/widgets/super_editor/code_block.dart';
 import 'package:super_editor/super_editor.dart';
 
 /// A sleek desktop formatting toolbar styled with Forui components.
@@ -84,6 +85,13 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
     return false;
   }
 
+  bool _isCodeType() {
+    final selection = widget.composer.selection;
+    if (selection == null) return false;
+    final node = _doc.getNodeById(selection.extent.nodeId);
+    return node is CodeBlockNode;
+  }
+
   void _toggleHeader(Attribution headerAttr) {
     final selection = widget.composer.selection;
     if (selection == null) return;
@@ -95,12 +103,7 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
     } else if (node is ParagraphNode && node.getMetadataValue('blockType') == headerAttr) {
       _ops.convertToParagraph();
     } else {
-      widget.editor.execute([
-        ChangeParagraphBlockTypeRequest(
-          nodeId: node.id,
-          blockType: headerAttr,
-        ),
-      ]);
+      widget.editor.execute([ChangeParagraphBlockTypeRequest(nodeId: node.id, blockType: headerAttr)]);
     }
     setState(() {});
   }
@@ -133,22 +136,32 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
     setState(() {});
   }
 
-  void _toggleCodeBlock() {
+  void _toggleCodeBlock(String syntax) {
     final selection = widget.composer.selection;
     if (selection == null) return;
     final node = _doc.getNodeById(selection.extent.nodeId);
     if (node is! TextNode) return;
 
-    if (node is ParagraphNode && node.getMetadataValue('blockType') == codeAttribution) {
-      _ops.convertToParagraph();
-    } else {
-      widget.editor.execute([
-        ChangeParagraphBlockTypeRequest(
-          nodeId: node.id,
-          blockType: codeAttribution,
+    widget.editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: node.id,
+        newNode: CodeBlockNode(
+          id: node.id,
+          syntax: syntax, // Currently latex as default
+          source: node.text.toPlainText(),
         ),
-      ]);
-    }
+      ),
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(
+            nodeId: node.id,
+            nodePosition: const UpstreamDownstreamNodePosition.downstream(),
+          ),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.contentChange,
+      ),
+    ]);
     setState(() {});
   }
 
@@ -166,7 +179,7 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
     final isH2 = _isBlockType(header2Attribution);
     final isH3 = _isBlockType(header3Attribution);
     final isQuote = _isBlockType(blockquoteAttribution);
-    final isCodeBlock = _isBlockType(codeAttribution);
+    final isCodeBlock = _isCodeType();
 
     return Container(
       height: 34,
@@ -258,7 +271,7 @@ class _ForuiEditorToolbarState extends State<ForuiEditorToolbar> {
               icon: FLucideIcons.fileCode,
               tooltip: 'Code Block (Ctrl+Alt+C or ``` )',
               isActive: isCodeBlock,
-              onPressed: _toggleCodeBlock,
+              onPressed: () => _toggleCodeBlock('latex'),
             ),
 
             if (widget.onInsertImage != null) ...[
@@ -319,11 +332,7 @@ class _ToolbarButton extends StatelessWidget {
               color: isActive ? colors.primary.withValues(alpha: 0.15) : Colors.transparent,
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(
-              icon,
-              size: 15,
-              color: isActive ? colors.primary : colors.foreground,
-            ),
+            child: Icon(icon, size: 15, color: isActive ? colors.primary : colors.foreground),
           ),
         ),
       ),

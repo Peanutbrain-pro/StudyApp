@@ -248,14 +248,14 @@ class _ForuiCaretDocumentOverlayState extends CaretDocumentOverlayState {
 
     // Suppress caret on CodeBlockNode (which has its own CodeField cursor),
     // while allowing it on ImageNode so left/right placement is visible.
-    if (documentSelection.extent.nodePosition is UpstreamDownstreamNodePosition ||
-        documentSelection.base.nodePosition is UpstreamDownstreamNodePosition) {
-      final extentNode = widget.document.getNodeById(documentSelection.extent.nodeId);
-      final baseNode = widget.document.getNodeById(documentSelection.base.nodeId);
-      if (extentNode is CodeBlockNode || baseNode is CodeBlockNode) {
-        return null;
-      }
-    }
+    // if (documentSelection.extent.nodePosition is UpstreamDownstreamNodePosition ||
+    //     documentSelection.base.nodePosition is UpstreamDownstreamNodePosition) {
+    //   final extentNode = widget.document.getNodeById(documentSelection.extent.nodeId);
+    //   final baseNode = widget.document.getNodeById(documentSelection.base.nodeId);
+    //   if (extentNode is CodeBlockNode || baseNode is CodeBlockNode) {
+    //     return null;
+    //   }
+    // }
 
     return super.computeLayoutDataWithDocumentLayout(contentLayersContext, documentContext, documentLayout);
   }
